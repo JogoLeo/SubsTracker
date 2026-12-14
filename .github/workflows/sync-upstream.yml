@@ -1,0 +1,54 @@
+name: Sync Upstream & Deploy
+
+# 每天自动把上游 wangwangit/SubsTracker 的更新同步到你的 fork，
+# 然后触发官方 deploy.yml 重新部署到 Cloudflare Workers。
+# 前提：不改源码（改了会 merge 冲突，届时会跳过并告警）。
+on:
+  schedule:
+    - cron: '17 4 * * *'   # UTC 03:17 = 北京时间 11:17
+  workflow_dispatch:       # 允许手动触发
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch and merge upstream
+        id: sync
+        run: |
+          git remote add upstream https://github.com/wangwangit/SubsTracker.git || true
+          git fetch upstream master
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          BEFORE=$(git rev-parse HEAD)
+          if ! git merge --no-edit upstream/master; then
+            echo '::warning::Merge conflict detected; skip sync this cycle. Resolve manually.'
+            git merge --abort || true
+            echo 'updated=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          AFTER=$(git rev-parse HEAD)
+          if [ "$BEFORE" != "$AFTER" ]; then
+            git push origin master
+            echo 'updated=true' >> "$GITHUB_OUTPUT"
+            echo "Synced upstream: $BEFORE -> $AFTER"
+          else
+            echo 'updated=false' >> "$GITHUB_OUTPUT"
+            echo 'Already up to date with upstream.'
+          fi
+
+      - name: Trigger official deploy workflow
+        if: steps.sync.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run deploy.yml --ref master
+          echo 'Deploy workflow triggered; check Actions tab for progress.'
