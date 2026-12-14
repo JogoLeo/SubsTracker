@@ -50,5 +50,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh workflow run deploy.yml --ref master
+          gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref master
           echo 'Deploy workflow triggered; check Actions tab for progress.'
